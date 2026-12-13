@@ -140,6 +140,12 @@ async function load() {
     borderWidth: 2, pointRadius: e.series.length < 3 ? 3 : 0, tension: 0.15,
   }));
   const grid = { color: "#262c36" }, ticks = { color: "#8b949e" };
+  // Fixed time window so a handful of points doesn't produce a millisecond axis:
+  // live/final -> the whole competition month; pre-season -> at least the last 24h.
+  const now = new Date(data.generated);
+  const firstPt = Math.min(...datasets.flatMap(d => d.data.map(p => +p.x)), +now);
+  const xMin = data.phase === "pre" ? new Date(Math.min(firstPt, +now - 864e5)) : start;
+  const xMax = data.phase === "pre" ? now : end;
   new Chart(document.getElementById("chart"), {
     type: "line",
     data: { datasets },
@@ -147,8 +153,10 @@ async function load() {
       maintainAspectRatio: false, animation: false,
       interaction: { mode: "nearest", intersect: false },
       scales: {
-        x: { type: "time", grid, ticks: { ...ticks, maxTicksLimit: 6 } },
-        y: { grid, ticks: { ...ticks, callback: v => v + "%" }, title: { display: true, text: "Return", color: "#8b949e" } },
+        x: { type: "time", min: xMin, max: xMax, grid, ticks: { ...ticks, maxTicksLimit: 6 },
+             time: { displayFormats: { hour: "ha", day: "d MMM" }, tooltipFormat: "d MMM, h:mm a" } },
+        y: { grid, suggestedMin: -1, suggestedMax: 1,
+             ticks: { ...ticks, callback: v => +v.toFixed(2) + "%" }, title: { display: true, text: "Return", color: "#8b949e" } },
       },
       plugins: {
         legend: { labels: { color: "#e6edf3", boxWidth: 12 } },
