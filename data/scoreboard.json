@@ -1,0 +1,38 @@
+{
+ "generated": "2026-12-13T03:18:11Z",
+ "phase": "pre",
+ "config": {
+  "title": "Bot Cup \u2014 January 2027",
+  "start": "2026-12-31T13:00:00Z",
+  "end": "2027-01-31T13:00:00Z",
+  "timezone_label": "Sydney time (AEDT)",
+  "starting_equity": 100000
+ },
+ "board": [
+  {
+   "id": "ludwik",
+   "name": "Ludwik",
+   "bot": "TBD",
+   "flags": [],
+   "error": null,
+   "fills": "2",
+   "equity": 100029.64,
+   "return_pct": 0.02964000000000855,
+   "max_dd_pct": 0.0,
+   "updated": "2026-12-13T03:18:11Z",
+   "series": [
+    [
+     "2026-12-13T03:18:11Z",
+     100029.64
+    ]
+   ],
+   "positions": 1,
+   "holdings": [
+    {
+     "symbol": "BTCUSD",
+     "mv": 9838.138629
+    }
+   ]
+  }
+ ]
+}

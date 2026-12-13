@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bot Cup</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b22; --line: #262c36; --text: #e6edf3; --muted: #8b949e;
+    --up: #3fb950; --down: #f85149; --gold: #e3b341; --accent: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 20px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+  .phase { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em;
+           padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .phase.live { color: var(--up); border-color: var(--up); }
+  .phase.final { color: var(--gold); border-color: var(--gold); }
+  .sub { color: var(--muted); font-size: 13px; margin: 6px 0 18px; }
+  .countdown { font-variant-numeric: tabular-nums; color: var(--text); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 16px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: right; font-size: 11px; font-weight: 600; color: var(--muted);
+       text-transform: uppercase; letter-spacing: .06em; padding: 4px 8px 8px; }
+  th:nth-child(-n+2), td:nth-child(-n+2) { text-align: left; }
+  td { text-align: right; padding: 10px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+  .rank { width: 28px; color: var(--muted); font-weight: 600; }
+  tr.first .rank { color: var(--gold); }
+  .name { font-weight: 600; }
+  .bot { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .hold { color: var(--muted); font-size: 12px; font-weight: 400; margin-top: 2px; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .flag { display: inline-block; margin-top: 4px; font-size: 11px; color: var(--down);
+          border: 1px solid var(--down); border-radius: 6px; padding: 0 6px; }
+  .err { color: var(--muted); font-style: italic; }
+  .chart-wrap { position: relative; height: 300px; }
+  .hide-sm { }
+  @media (max-width: 560px) { .hide-sm { display: none; } td, th { padding-left: 5px; padding-right: 5px; } }
+  footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 24px; }
+  footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Bot Cup</h1>
+    <span id="phase" class="phase">loading</span>
+  </header>
+  <div class="sub" id="sub">&nbsp;</div>
+
+  <div class="card">
+    <table>
+      <thead><tr>
+        <th></th><th>Player</th><th>Return</th><th>Equity</th>
+        <th class="hide-sm">Max DD</th><th class="hide-sm">Fills</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <div class="chart-wrap"><canvas id="chart"></canvas></div>
+  </div>
+
+  <footer>
+    Updated hourly from each player's Alpaca paper account. <span id="updated"></span><br>
+    <a href="https://github.com/ludwikkranz/bot-cup#readme" id="repo">Rules &amp; how to join</a>
+  </footer>
+</main>
+
+<script>
+const PALETTE = ["#58a6ff", "#3fb950", "#e3b341", "#f778ba", "#a371f7", "#ff7b72", "#79c0ff", "#56d364", "#d29922", "#db61a2"];
+const fmtMoney = v => "$" + v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+const fmtPct = v => (v > 0 ? "+" : "") + v.toFixed(2) + "%";
+const fmtSyd = d => d.toLocaleString("en-AU", { timeZone: "Australia/Sydney", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function countdown(target) {
+  let ms = target - new Date();
+  if (ms <= 0) return "now";
+  const d = Math.floor(ms / 864e5); ms -= d * 864e5;
+  const h = Math.floor(ms / 36e5); ms -= h * 36e5;
+  const m = Math.floor(ms / 6e4);
+  return `${d}d ${h}h ${m}m`;
+}
+
+async function load() {
+  const res = await fetch("data/scoreboard.json?t=" + Date.now());
+  const data = await res.json();
+  const cfg = data.config, start = new Date(cfg.start), end = new Date(cfg.end);
+
+  document.getElementById("title").textContent = cfg.title;
+  document.title = cfg.title;
+  const phaseEl = document.getElementById("phase");
+  phaseEl.textContent = { pre: "Pre-season", live: "Live", final: "Final" }[data.phase];
+  phaseEl.className = "phase " + data.phase;
+
+  const sub = document.getElementById("sub");
+  const tick = () => {
+    if (data.phase === "pre") sub.innerHTML = `Practice standings (last 14 days). Kick-off in <span class="countdown">${countdown(start)}</span> · ${fmtSyd(start)}`;
+    else if (data.phase === "live") sub.innerHTML = `Competition live · ends in <span class="countdown">${countdown(end)}</span> · ${fmtSyd(end)}`;
+    else sub.textContent = `Final standings · ${fmtSyd(start)} – ${fmtSyd(end)}`;
+  };
+  tick(); setInterval(tick, 30000);
+  document.getElementById("updated").textContent = "Last update " + fmtSyd(new Date(data.generated)) + " Sydney.";
+
+  const rows = document.getElementById("rows");
+  rows.innerHTML = "";
+  let rank = 0;
+  data.board.forEach(e => {
+    const has = e.return_pct !== undefined;
+    if (has) rank++;
+    const tr = document.createElement("tr");
+    if (has && rank === 1) tr.className = "first";
+    const cls = has ? (e.return_pct >= 0 ? "up" : "down") : "";
+    const holds = (e.holdings || []).map(h => esc(h.symbol) + (h.mv < 0 ? " short" : "")).join(", ");
+    const flags = (e.flags || []).map(f => `<div class="flag">⚠ ${esc(f)}</div>`).join("");
+    tr.innerHTML = `
+      <td class="rank">${has ? rank : "–"}</td>
+      <td><div class="name">${esc(e.name)} <span class="bot">${esc(e.bot)}</span></div>
+          ${holds ? `<div class="hold">${holds}</div>` : ""}
+          ${e.error ? `<div class="err">${esc(e.error)}</div>` : ""}${flags}</td>
+      <td class="${cls}">${has ? fmtPct(e.return_pct) : "–"}</td>
+      <td>${has ? fmtMoney(e.equity) : "–"}</td>
+      <td class="hide-sm down">${has ? fmtPct(e.max_dd_pct) : "–"}</td>
+      <td class="hide-sm">${esc(e.fills ?? "–")}</td>`;
+    rows.appendChild(tr);
+  });
+
+  const datasets = data.board.filter(e => e.series && e.series.length).map((e, i) => ({
+    label: e.name,
+    data: e.series.map(([t, v]) => ({ x: new Date(t), y: (v / cfg.starting_equity - 1) * 100 })),
+    borderColor: PALETTE[i % PALETTE.length],
+    backgroundColor: PALETTE[i % PALETTE.length],
+    borderWidth: 2, pointRadius: e.series.length < 3 ? 3 : 0, tension: 0.15,
+  }));
+  const grid = { color: "#262c36" }, ticks = { color: "#8b949e" };
+  new Chart(document.getElementById("chart"), {
+    type: "line",
+    data: { datasets },
+    options: {
+      maintainAspectRatio: false, animation: false,
+      interaction: { mode: "nearest", intersect: false },
+      scales: {
+        x: { type: "time", grid, ticks: { ...ticks, maxTicksLimit: 6 } },
+        y: { grid, ticks: { ...ticks, callback: v => v + "%" }, title: { display: true, text: "Return", color: "#8b949e" } },
+      },
+      plugins: {
+        legend: { labels: { color: "#e6edf3", boxWidth: 12 } },
+        tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtPct(c.parsed.y)}` } },
+      },
+    },
+  });
+}
+load().catch(err => {
+  document.getElementById("sub").textContent = "Couldn't load scoreboard data: " + err.message;
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+name: Update scoreboard
+
+on:
+  schedule:
+    - cron: "7 * * * *"   # hourly, at :07 (GitHub may delay a few minutes)
+  workflow_dispatch:        # "Run workflow" button for manual refresh
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scoreboard
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Snapshot accounts
+        env:
+          SECRETS_JSON: ${{ toJSON(secrets) }}
+        run: python scripts/update.py
+      - name: Commit data
+        run: |
+          git config user.name "bot-cup"
+          git config user.email "bot-cup@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || git commit -m "scoreboard update $(date -u +%FT%TZ)"
+          git push
